@@ -1,0 +1,251 @@
+// NammaWorker Job Marketplace - Prisma Schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// User Roles Enum
+enum UserRole {
+  VENDOR
+  WORKER
+  ADMIN
+}
+
+// Job Status Enum
+enum JobStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CLOSED
+}
+
+// Application Status Enum
+enum ApplicationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+// Worker Categories Enum
+enum WorkerCategory {
+  BUILDING_HELPER
+  MASON
+  ELECTRICIAN
+  PLUMBER
+  PAINTER
+  CARPENTER
+  WELDER
+  CLEANER
+  DRIVER
+  OTHER
+}
+
+// Users Table
+model User {
+  id           String          @id @default(uuid())
+  email        String          @unique
+  phone        String          @unique
+  password     String
+  name         String
+  role         UserRole        @default(WORKER)
+  avatar       String?
+  location     String?
+  address      String?
+  category     WorkerCategory?
+  experience   Int?
+  skills       String?
+  rating       Float           @default(0)
+  totalReviews Int             @default(0)
+  isVerified   Boolean         @default(false)
+  isOnline     Boolean         @default(false)
+  lastSeen     DateTime?       @default(now())
+  fcmToken     String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  jobsPosted          Job[]          @relation("PostedJobs")
+  applications        Application[]  @relation("WorkerApplications")
+  vendorConversations Conversation[] @relation("VendorConversations")
+  workerConversations Conversation[] @relation("WorkerConversations")
+  sentMessages        Message[]      @relation("SentMessages")
+  receivedMessages    Message[]      @relation("ReceivedMessages")
+  notifications       Notification[]
+  savedJobs           SavedJob[]
+  reviewsGiven        Review[]       @relation("Reviewer")
+  reviewsReceived     Review[]       @relation("Reviewee")
+
+  @@index([email])
+  @@index([phone])
+  @@index([role])
+  @@index([category])
+  @@index([location])
+}
+
+// Jobs Table
+model Job {
+  id            String         @id @default(uuid())
+  title         String
+  category      WorkerCategory
+  description   String         @db.Text
+  salary        Int
+  salaryType    String         @default("DAILY")
+  location      String
+  address       String?
+  phone         String
+  workersNeeded Int            @default(1)
+  workersHired  Int            @default(0)
+  workDuration  String
+  startDate     DateTime
+  endDate       DateTime?
+  status        JobStatus      @default(OPEN)
+  priority      String         @default("NORMAL")
+  requirements  String?        @db.Text
+  benefits      String?        @db.Text
+  viewCount     Int            @default(0)
+  applyCount    Int            @default(0)
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  vendorId      String
+
+  vendor       User          @relation("PostedJobs", fields: [vendorId], references: [id], onDelete: Cascade)
+  applications Application[]
+  savedBy      SavedJob[]
+  reviews      Review[]
+
+  @@index([category])
+  @@index([location])
+  @@index([status])
+  @@index([vendorId])
+  @@index([createdAt])
+}
+
+// Applications Table
+model Application {
+  id             String            @id @default(uuid())
+  status         ApplicationStatus @default(PENDING)
+  message        String?           @db.Text
+  proposedSalary Int?
+  experience     String?           @db.Text
+  availability   DateTime?
+  isRead         Boolean           @default(false)
+  notes          String?           @db.Text
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  jobId          String
+  workerId       String
+
+  job    Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  worker User @relation("WorkerApplications", fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, workerId])
+  @@index([jobId])
+  @@index([workerId])
+  @@index([status])
+}
+
+// Conversations Table
+model Conversation {
+  id            String    @id @default(uuid())
+  lastMessage   String?   @db.Text
+  lastMessageAt DateTime?
+  unreadVendor  Int       @default(0)
+  unreadWorker  Int       @default(0)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  vendorId      String
+  workerId      String
+
+  vendor   User      @relation("VendorConversations", fields: [vendorId], references: [id], onDelete: Cascade)
+  worker   User      @relation("WorkerConversations", fields: [workerId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([vendorId, workerId])
+  @@index([vendorId])
+  @@index([workerId])
+}
+
+// Messages Table
+model Message {
+  id             String    @id @default(uuid())
+  content        String    @db.Text
+  type           String    @default("TEXT")
+  mediaUrl       String?
+  isRead         Boolean   @default(false)
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+  conversationId String
+  senderId       String
+  receiverId     String
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver     User         @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([createdAt])
+}
+
+// Notifications Table
+model Notification {
+  id        String    @id @default(uuid())
+  type      String
+  title     String
+  message   String    @db.Text
+  data      String?   @db.Text
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  userId    String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+// Saved Jobs Table
+model SavedJob {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  userId    String
+  jobId     String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([userId])
+  @@index([jobId])
+}
+
+// Reviews Table
+model Review {
+  id         String   @id @default(uuid())
+  rating     Int
+  comment    String?  @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  reviewerId String
+  revieweeId String
+  jobId      String?
+
+  reviewer User @relation("Reviewer", fields: [reviewerId], references: [id], onDelete: Cascade)
+  reviewee User @relation("Reviewee", fields: [revieweeId], references: [id], onDelete: Cascade)
+  job      Job? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  @@index([reviewerId])
+  @@index([revieweeId])
+  @@index([jobId])
+}
